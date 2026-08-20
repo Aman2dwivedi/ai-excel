@@ -1,0 +1,23 @@
+{
+  "name": "voicesheet-voice-excel",
+  "version": "1.0.0",
+  "description": "Create, edit, and export Excel spreadsheets by voice command on mobile phones and computers with voice error replies.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node testParser.js"
+  },
+  "keywords": [
+    "excel",
+    "speech-recognition",
+    "voice-assistant",
+    "spreadsheet",
+    "sheetjs",
+    "mobile"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "vercel": "^59.1.4"
+  }
+}

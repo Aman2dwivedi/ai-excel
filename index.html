@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-50">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>VoiceSheet - Voice-Controlled Mobile Excel</title>
+  <meta name="description" content="Create, edit, and calculate Excel spreadsheets using voice commands on your phone.">
+  <meta name="theme-color" content="#10b981">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- SheetJS for real .xlsx import/export -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  
+  <!-- Lucide Icons -->
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+
+  <!-- Canvas Confetti -->
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js"></script>
+
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="h-full flex flex-col antialiased text-slate-800 bg-slate-100 select-none pb-28 md:pb-24">
+
+  <!-- TOP APP BAR -->
+  <header class="bg-emerald-700 text-white shadow-md z-30 sticky top-0 px-3 py-2 sm:px-4 flex items-center justify-between">
+    <!-- Brand & Editable Title -->
+    <div class="flex items-center space-x-2 flex-1 min-w-0">
+      <div class="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center text-white shadow-sm flex-shrink-0">
+        <i data-lucide="mic" class="w-5 h-5"></i>
+      </div>
+      <div class="flex flex-col min-w-0 flex-1">
+        <div class="flex items-center space-x-1.5">
+          <input id="sheet-title-input" type="text" value="Monthly Expenses" class="bg-transparent text-sm sm:text-base font-semibold text-white focus:bg-emerald-800 focus:outline-none px-1 py-0.5 rounded transition truncate max-w-[160px] sm:max-w-xs" placeholder="Sheet Title" title="Click to rename sheet" />
+          <span class="text-xs px-1.5 py-0.2 bg-emerald-800 text-emerald-200 rounded font-mono hidden sm:inline">.xlsx</span>
+        </div>
+        <span class="text-[10px] text-emerald-200 truncate">Voice-Controlled Excel</span>
+      </div>
+    </div>
+
+    <!-- Top Action Buttons -->
+    <div class="flex items-center space-x-1 sm:space-x-2 flex-shrink-0">
+      <!-- Templates Button -->
+      <button id="btn-templates" class="flex items-center space-x-1 px-2.5 py-1.5 bg-emerald-800/80 hover:bg-emerald-800 text-xs rounded-lg transition text-white" title="Choose Template">
+        <i data-lucide="layout-template" class="w-4 h-4"></i>
+        <span class="hidden sm:inline font-medium">Templates</span>
+      </button>
+
+      <!-- Undo / Redo -->
+      <div class="flex bg-emerald-800/60 rounded-lg p-0.5">
+        <button id="btn-undo" class="p-1.5 hover:bg-emerald-800 rounded text-emerald-100 disabled:opacity-40 transition" title="Undo (or say 'Undo')">
+          <i data-lucide="undo-2" class="w-4 h-4"></i>
+        </button>
+        <button id="btn-redo" class="p-1.5 hover:bg-emerald-800 rounded text-emerald-100 disabled:opacity-40 transition" title="Redo (or say 'Redo')">
+          <i data-lucide="redo-2" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Import File -->
+      <label class="p-1.5 sm:px-2.5 sm:py-1.5 bg-emerald-800/80 hover:bg-emerald-800 text-xs rounded-lg transition text-white cursor-pointer flex items-center space-x-1" title="Import Excel/CSV file">
+        <i data-lucide="upload" class="w-4 h-4"></i>
+        <span class="hidden md:inline font-medium">Import</span>
+        <input id="file-import-input" type="file" accept=".xlsx, .xls, .csv" class="hidden" />
+      </label>
+
+      <!-- Export Button -->
+      <button id="btn-export-excel" class="flex items-center space-x-1 px-3 py-1.5 bg-white text-emerald-800 hover:bg-emerald-50 text-xs font-bold rounded-lg shadow transition" title="Download Excel (.xlsx)">
+        <i data-lucide="download" class="w-4 h-4"></i>
+        <span>Export</span>
+      </button>
+
+      <!-- Help / Commands Modal -->
+      <button id="btn-help" class="p-1.5 text-emerald-200 hover:text-white rounded-lg transition" title="Voice Commands Help">
+        <i data-lucide="help-circle" class="w-5 h-5"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- FORMULA & EDITING TOOLBAR -->
+  <div class="bg-white border-b border-slate-200 px-3 py-2 flex flex-wrap items-center gap-2 shadow-xs z-20 sticky top-12">
+    <!-- Active Cell Ref -->
+    <div id="active-cell-badge" class="font-mono text-xs font-bold px-2 py-1 bg-slate-100 text-slate-700 border border-slate-300 rounded min-w-[3rem] text-center">
+      A1
+    </div>
+
+    <!-- Formula Bar (fx) -->
+    <div class="flex-1 flex items-center bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 min-w-[140px] focus-within:border-emerald-500 focus-within:ring-1 focus-within:ring-emerald-500 focus-within:bg-white transition">
+      <span class="text-xs font-bold text-slate-400 italic mr-1.5 select-none">fx</span>
+      <input id="formula-bar-input" type="text" class="w-full bg-transparent text-xs sm:text-sm text-slate-800 focus:outline-none font-mono" placeholder="Value or formula (e.g. =SUM(B1:B4))" />
+    </div>
+
+    <!-- Quick Action Tools -->
+    <div class="flex items-center space-x-1">
+      <button id="btn-add-row-quick" class="flex items-center space-x-1 px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-medium rounded transition" title="Add Row">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        <span>Row</span>
+      </button>
+      <button id="btn-add-col-quick" class="flex items-center space-x-1 px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-medium rounded transition" title="Add Column">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        <span>Col</span>
+      </button>
+      <button id="btn-auto-sum" class="flex items-center space-x-0.5 px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded transition" title="Auto Sum Selected Column">
+        <span>Σ</span>
+        <span class="hidden sm:inline">Sum</span>
+      </button>
+      <button id="btn-clear-sheet" class="p-1 text-slate-400 hover:text-red-600 rounded transition" title="Clear all rows">
+        <i data-lucide="trash-2" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- SPREADSHEET TABLE GRID CONTAINER -->
+  <main class="flex-1 overflow-auto p-2 sm:p-4 sheet-container relative">
+    <div class="inline-block min-w-full align-middle bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <table id="sheet-table" class="sheet-table w-full text-left text-xs sm:text-sm">
+        <!-- Rendered dynamically by sheet.js / app.js -->
+      </table>
+    </div>
+
+    <!-- Empty State Guide (Shown if table rows are empty) -->
+    <div id="empty-state" class="hidden text-center py-12 px-4">
+      <div class="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-3">
+        <i data-lucide="mic" class="w-8 h-8 animate-bounce"></i>
+      </div>
+      <h3 class="text-base font-semibold text-slate-800">Your sheet is empty!</h3>
+      <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+        Tap the big microphone below and say <br/>
+        <span class="font-bold text-emerald-700">"Add row Apples, 10, $20"</span> or choose a template above.
+      </p>
+    </div>
+  </main>
+
+  <!-- QUICK VOICE SUGGESTION CHIPS (SCROLLABLE BAR) -->
+  <div class="fixed bottom-20 left-0 right-0 z-20 px-3 pointer-events-none">
+    <div class="max-w-xl mx-auto flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-1 pointer-events-auto">
+      <span class="text-[11px] font-bold text-slate-500 bg-white/90 backdrop-blur px-2 py-1 rounded-full shadow-xs border border-slate-200 flex-shrink-0 flex items-center gap-1">
+        <i data-lucide="sparkles" class="w-3 h-3 text-amber-500"></i> Try saying:
+      </span>
+      <button class="voice-chip text-xs bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 px-2.5 py-1 rounded-full shadow-xs border border-slate-200 flex-shrink-0 transition truncate" data-command="Add row Milk, 2, 4.50">
+        ➕ "Add row Milk, 2, 4.50"
+      </button>
+      <button class="voice-chip text-xs bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 px-2.5 py-1 rounded-full shadow-xs border border-slate-200 flex-shrink-0 transition truncate" data-command="Sum column Amount">
+        Σ "Sum column Amount"
+      </button>
+      <button class="voice-chip text-xs bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 px-2.5 py-1 rounded-full shadow-xs border border-slate-200 flex-shrink-0 transition truncate" data-command="Set B2 to 250">
+        ✏️ "Set B2 to 250"
+      </button>
+      <button class="voice-chip text-xs bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 px-2.5 py-1 rounded-full shadow-xs border border-slate-200 flex-shrink-0 transition truncate" data-command="Delete last row">
+        🗑️ "Delete last row"
+      </button>
+      <button class="voice-chip text-xs bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 px-2.5 py-1 rounded-full shadow-xs border border-slate-200 flex-shrink-0 transition truncate" data-command="Read sheet">
+        🔊 "Read sheet"
+      </button>
+    </div>
+  </div>
+
+  <!-- FLOATING VOICE CONTROLLER DOCK (BOTTOM) -->
+  <div class="fixed bottom-0 left-0 right-0 z-30 p-2 sm:p-3 pointer-events-none">
+    <div class="max-w-lg mx-auto pointer-events-auto">
+
+      <!-- ASSISTANT SPEECH / ERROR REPLY BUBBLE -->
+      <div id="assistant-bubble" class="hidden mb-2 assistant-bubble bg-slate-900/95 text-white backdrop-blur-md rounded-2xl p-3 shadow-xl border border-slate-700 flex flex-col space-y-2">
+        <div class="flex items-start justify-between">
+          <div class="flex items-center space-x-2 min-w-0">
+            <div id="assistant-icon" class="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center flex-shrink-0">
+              <i data-lucide="bot" class="w-3.5 h-3.5"></i>
+            </div>
+            <div class="min-w-0">
+              <div id="assistant-heard-text" class="text-[11px] text-slate-400 truncate italic">Heard: "..."</div>
+              <div id="assistant-reply-text" class="text-xs sm:text-sm font-medium text-emerald-300">Added row: Apples, 10, $5</div>
+            </div>
+          </div>
+          <button id="btn-close-bubble" class="text-slate-400 hover:text-white p-1 rounded-lg">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <!-- Correction Suggestions (Shown on errors) -->
+        <div id="assistant-suggestions" class="hidden pt-1 border-t border-slate-800 flex flex-wrap gap-1.5 items-center">
+          <span class="text-[10px] text-slate-400">Did you mean:</span>
+          <div id="assistant-suggestions-list" class="flex flex-wrap gap-1">
+            <!-- Dynamic suggestion buttons -->
+          </div>
+        </div>
+      </div>
+
+      <!-- MAIN CONTROLLER BAR -->
+      <div class="bg-white/95 backdrop-blur-md border border-slate-300/80 shadow-2xl rounded-2xl p-2 sm:p-2.5 flex items-center justify-between space-x-2">
+
+        <!-- Voice Settings & Mute TTS -->
+        <div class="flex items-center space-x-1">
+          <!-- Voice Output Mute Toggle -->
+          <button id="btn-toggle-tts" class="p-2 rounded-xl text-slate-600 hover:bg-slate-100 active:scale-95 transition" title="Toggle Voice Replies (Spoken audio)">
+            <i id="icon-tts" data-lucide="volume-2" class="w-5 h-5 text-emerald-600"></i>
+          </button>
+          
+          <!-- Continuous Listening Switch -->
+          <button id="btn-toggle-continuous" class="p-2 rounded-xl text-slate-600 hover:bg-slate-100 active:scale-95 transition text-[11px] font-semibold flex items-center space-x-1" title="Hands-Free Continuous Listening Mode">
+            <i data-lucide="repeat" class="w-4 h-4 text-slate-500"></i>
+            <span id="label-continuous" class="hidden sm:inline text-slate-500">Single</span>
+          </button>
+
+          <!-- Language Selector -->
+          <select id="select-language" class="bg-slate-100 text-slate-700 text-xs rounded-lg px-2 py-1.5 font-medium border-none focus:ring-1 focus:ring-emerald-500 focus:outline-none">
+            <option value="en-US">🇺🇸 EN (US)</option>
+            <option value="en-IN">🇮🇳 EN (India)</option>
+            <option value="en-GB">🇬🇧 EN (UK)</option>
+            <option value="hi-IN">🇮🇳 हिन्दी (Hindi)</option>
+            <option value="es-ES">🇪🇸 Español</option>
+            <option value="fr-FR">🇫🇷 Français</option>
+          </select>
+        </div>
+
+        <!-- Center Status / Live Transcript -->
+        <div class="flex-1 min-w-0 px-2 text-center">
+          <div id="live-transcript" class="text-xs text-slate-500 truncate font-medium">
+            Tap mic to speak command
+          </div>
+          <!-- Audio wave indicator (hidden when idle) -->
+          <div id="audio-wave-bars" class="hidden justify-center items-center space-x-1 mt-0.5 h-3">
+            <div class="audio-bar"></div>
+            <div class="audio-bar"></div>
+            <div class="audio-bar"></div>
+            <div class="audio-bar"></div>
+            <div class="audio-bar"></div>
+          </div>
+        </div>
+
+        <!-- Big Microphone Action Button -->
+        <button id="btn-mic" class="relative w-12 h-12 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-lg hover:bg-emerald-700 active:scale-90 transition-all flex-shrink-0 focus:outline-none focus:ring-4 focus:ring-emerald-300" title="Tap to Speak">
+          <i id="icon-mic" data-lucide="mic" class="w-6 h-6"></i>
+        </button>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- HELP & VOICE COMMANDS MODAL -->
+  <div id="modal-help" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[85vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div class="p-4 bg-emerald-700 text-white flex items-center justify-between">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="mic" class="w-5 h-5 text-emerald-200"></i>
+          <h3 class="font-bold text-base">Voice Commands Guide</h3>
+        </div>
+        <button id="btn-close-help" class="text-emerald-100 hover:text-white p-1 rounded-lg">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-4 overflow-y-auto space-y-4 text-xs sm:text-sm text-slate-700">
+        <!-- Add Rows -->
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <h4 class="font-bold text-emerald-800 flex items-center space-x-1.5 mb-1.5">
+            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+            <span>Add Rows & Data</span>
+          </h4>
+          <ul class="space-y-1 text-slate-600">
+            <li>• <code class="text-emerald-700 font-semibold bg-emerald-50 px-1 py-0.5 rounded">"Add row Apples, 10, $5"</code></li>
+            <li>• <code class="text-emerald-700 font-semibold bg-emerald-50 px-1 py-0.5 rounded">"New row Organic Milk 2 3.50"</code></li>
+            <li>• <code class="text-emerald-700 font-semibold bg-emerald-50 px-1 py-0.5 rounded">"Insert Bread 1 2.50"</code></li>
+          </ul>
+        </div>
+
+        <!-- Edit Cells -->
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <h4 class="font-bold text-blue-800 flex items-center space-x-1.5 mb-1.5">
+            <i data-lucide="edit-3" class="w-4 h-4"></i>
+            <span>Direct Cell Editing</span>
+          </h4>
+          <ul class="space-y-1 text-slate-600">
+            <li>• <code class="text-blue-700 font-semibold bg-blue-50 px-1 py-0.5 rounded">"Set B2 to 150"</code></li>
+            <li>• <code class="text-blue-700 font-semibold bg-blue-50 px-1 py-0.5 rounded">"Put Monthly Rent in A1"</code></li>
+            <li>• <code class="text-blue-700 font-semibold bg-blue-50 px-1 py-0.5 rounded">"In cell C3 write 50"</code></li>
+          </ul>
+        </div>
+
+        <!-- Calculations -->
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <h4 class="font-bold text-amber-800 flex items-center space-x-1.5 mb-1.5">
+            <i data-lucide="calculator" class="w-4 h-4"></i>
+            <span>Formulas & Calculations</span>
+          </h4>
+          <ul class="space-y-1 text-slate-600">
+            <li>• <code class="text-amber-800 font-semibold bg-amber-50 px-1 py-0.5 rounded">"Sum column Price"</code> or <code class="text-amber-800 font-semibold bg-amber-50 px-1 py-0.5 rounded">"Sum column C"</code></li>
+            <li>• <code class="text-amber-800 font-semibold bg-amber-50 px-1 py-0.5 rounded">"Average column Amount"</code></li>
+            <li>• <code class="text-amber-800 font-semibold bg-amber-50 px-1 py-0.5 rounded">"Count column A"</code></li>
+          </ul>
+        </div>
+
+        <!-- Columns & Headers -->
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <h4 class="font-bold text-purple-800 flex items-center space-x-1.5 mb-1.5">
+            <i data-lucide="columns" class="w-4 h-4"></i>
+            <span>Columns & Structure</span>
+          </h4>
+          <ul class="space-y-1 text-slate-600">
+            <li>• <code class="text-purple-700 font-semibold bg-purple-50 px-1 py-0.5 rounded">"Set headers Item, Qty, Cost, Total"</code></li>
+            <li>• <code class="text-purple-700 font-semibold bg-purple-50 px-1 py-0.5 rounded">"Add column Notes"</code></li>
+            <li>• <code class="text-purple-700 font-semibold bg-purple-50 px-1 py-0.5 rounded">"Rename column 2 to Quantity"</code></li>
+          </ul>
+        </div>
+
+        <!-- Management & Readback -->
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <h4 class="font-bold text-rose-800 flex items-center space-x-1.5 mb-1.5">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+            <span>Sheet Actions & Voice Replies</span>
+          </h4>
+          <ul class="space-y-1 text-slate-600">
+            <li>• <code class="text-rose-700 font-semibold bg-rose-50 px-1 py-0.5 rounded">"Delete row 2"</code> / <code class="text-rose-700 font-semibold bg-rose-50 px-1 py-0.5 rounded">"Delete last row"</code></li>
+            <li>• <code class="text-slate-700 font-semibold bg-slate-100 px-1 py-0.5 rounded">"Read sheet"</code> / <code class="text-slate-700 font-semibold bg-slate-100 px-1 py-0.5 rounded">"Read row 1"</code> (speaks out values)</li>
+            <li>• <code class="text-slate-700 font-semibold bg-slate-100 px-1 py-0.5 rounded">"Download Excel"</code> / <code class="text-slate-700 font-semibold bg-slate-100 px-1 py-0.5 rounded">"Undo"</code></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="p-3 bg-slate-100 border-t border-slate-200 flex justify-end">
+        <button id="btn-got-it-help" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition">
+          Got It!
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TEMPLATES MODAL -->
+  <div id="modal-templates" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[85vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div class="p-4 bg-emerald-700 text-white flex items-center justify-between">
+        <h3 class="font-bold text-base">Select Sheet Template</h3>
+        <button id="btn-close-templates" class="text-emerald-100 hover:text-white p-1 rounded-lg">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-4 space-y-2.5 overflow-y-auto">
+        <button class="template-card w-full text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/50 transition flex items-start space-x-3" data-template="expense">
+          <div class="p-2 bg-emerald-100 text-emerald-700 rounded-lg"><i data-lucide="dollar-sign" class="w-5 h-5"></i></div>
+          <div>
+            <div class="font-semibold text-slate-800 text-sm">Monthly Expenses</div>
+            <div class="text-xs text-slate-500">Date, Category, Description, Amount ($) with auto-sum</div>
+          </div>
+        </button>
+
+        <button class="template-card w-full text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/50 transition flex items-start space-x-3" data-template="grocery">
+          <div class="p-2 bg-blue-100 text-blue-700 rounded-lg"><i data-lucide="shopping-cart" class="w-5 h-5"></i></div>
+          <div>
+            <div class="font-semibold text-slate-800 text-sm">Grocery Shopping List</div>
+            <div class="text-xs text-slate-500">Item, Quantity, Est. Price, Total with calculations</div>
+          </div>
+        </button>
+
+        <button class="template-card w-full text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/50 transition flex items-start space-x-3" data-template="inventory">
+          <div class="p-2 bg-purple-100 text-purple-700 rounded-lg"><i data-lucide="package" class="w-5 h-5"></i></div>
+          <div>
+            <div class="font-semibold text-slate-800 text-sm">Store Inventory & Sales</div>
+            <div class="text-xs text-slate-500">SKU, Stock Qty, Unit Cost, Total Value</div>
+          </div>
+        </button>
+
+        <button class="template-card w-full text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/50 transition flex items-start space-x-3" data-template="attendance">
+          <div class="p-2 bg-amber-100 text-amber-700 rounded-lg"><i data-lucide="users" class="w-5 h-5"></i></div>
+          <div>
+            <div class="font-semibold text-slate-800 text-sm">Daily Attendance</div>
+            <div class="text-xs text-slate-500">Name, Role, Status, Notes</div>
+          </div>
+        </button>
+
+        <button class="template-card w-full text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/50 transition flex items-start space-x-3" data-template="blank">
+          <div class="p-2 bg-slate-100 text-slate-700 rounded-lg"><i data-lucide="file-spreadsheet" class="w-5 h-5"></i></div>
+          <div>
+            <div class="font-semibold text-slate-800 text-sm">Blank Spreadsheet</div>
+            <div class="text-xs text-slate-500">Clean 4-column table ready for custom voice commands</div>
+          </div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- EXPORT OPTIONS MODAL -->
+  <div id="modal-export" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-4 flex flex-col space-y-3 animate-in fade-in zoom-in-95 duration-150">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-base text-slate-800">Export Spreadsheet</h3>
+        <button id="btn-close-export" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="space-y-2">
+        <button id="btn-dl-xlsx" class="w-full flex items-center space-x-3 p-3 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-xl text-emerald-900 font-medium transition">
+          <i data-lucide="file-spreadsheet" class="w-6 h-6 text-emerald-600"></i>
+          <div class="text-left">
+            <div class="text-sm font-bold">Microsoft Excel (.xlsx)</div>
+            <div class="text-[11px] text-emerald-700">Native Excel file with formulas & styles</div>
+          </div>
+        </button>
+        <button id="btn-dl-csv" class="w-full flex items-center space-x-3 p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-slate-800 font-medium transition">
+          <i data-lucide="file-text" class="w-6 h-6 text-blue-600"></i>
+          <div class="text-left">
+            <div class="text-sm font-bold">CSV (.csv)</div>
+            <div class="text-[11px] text-slate-500">Universal comma-separated file</div>
+          </div>
+        </button>
+        <button id="btn-copy-clipboard" class="w-full flex items-center space-x-3 p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-slate-800 font-medium transition">
+          <i data-lucide="clipboard" class="w-6 h-6 text-purple-600"></i>
+          <div class="text-left">
+            <div class="text-sm font-bold">Copy to Clipboard</div>
+            <div class="text-[11px] text-slate-500">Paste directly into Excel or Google Sheets</div>
+          </div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- APPLICATION JAVASCRIPT MODULES -->
+  <script src="voiceParser.js"></script>
+  <script src="voice.js"></script>
+  <script src="sheet.js"></script>
+  <script src="export.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
